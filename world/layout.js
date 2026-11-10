@@ -17,6 +17,8 @@ export const STATIONS = [
   { id: 'about', name: '客厅', en: 'Living Room', icon: 'heart', at: [-7.6, -8], look: [-3.4, -8] },
   { id: 'blog', name: '书房', en: 'Study', icon: 'scroll', at: [-5.2, -6.6], look: [-7.4, -7.8], floor: LOFT.y },
   { id: 'contact', name: '茶室', en: 'Tea Room', icon: 'coffee', at: [-6.2, -10.8], look: [-7.2, -10.3], floor: LOFT.y },
+  // 军火库：主岛以北的礁石岛场坪（卡片介绍装备与玩法）
+  { id: 'arsenal', name: '军火库', en: 'Arsenal', icon: 'lab', at: [10, -68], look: [10, -78] },
 ];
 
 export const MAILBOX = { x: 0.5, z: 25.5, yaw: Math.PI };
