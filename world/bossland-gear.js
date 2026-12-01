@@ -37,7 +37,8 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
 
   // ---------- 状态 ----------
   let armed = null, cdT = 0, hp = PLAYER_HP, invuln = 0, rescueT = 0;
-  const damageables = [];   // { x, y, z, r, hurt(dmg, kind), alive?() } — 练习靶在此，PR2 巨龙也注册进来
+  let deadT = 0;                                          // >0：倒地黑屏，归零后原地满血复活
+  const damageables = [];   // { x, y, z, r, hurt(dmg, kind), alive?() } — 练习靶与 Boss 的命中体都在这里
 
   // ---------- HUD ----------
   const hud = document.createElement('div');
@@ -71,19 +72,21 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
       @keyframes bxToast { 0% { opacity: 0; transform: translateY(-6px); } 12% { opacity: 1; transform: none; }
         78% { opacity: 1; } 100% { opacity: 0; } }
       #bx-flash { position: absolute; inset: 0; background: #d23c3c; opacity: 0; }
+      #bx-fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 60; }
     </style>
     <div id="bx-cross"><i></i><i></i><i></i><i></i></div>
     <div id="bx-hearts"></div>
     <div id="bx-chip"></div>
     <button id="bx-fire" type="button">开火<br>FIRE</button>
     <div id="bx-toasts"></div>
-    <div id="bx-flash"></div>`;
+    <div id="bx-flash"></div>
+    <div id="bx-fade"></div>`;
   document.body.appendChild(hud);
   // HUD 只在拿到装备后才出现（不影响未玩到这里的访客）
   const hudOn = () => document.body.classList.toggle('bx-on', owned.size > 0);
   hudOn();
   const $ = id => hud.querySelector(id);
-  const chipEl = $('#bx-chip'), heartsEl = $('#bx-hearts'), toastsEl = $('#bx-toasts'), flashEl = $('#bx-flash');
+  const chipEl = $('#bx-chip'), heartsEl = $('#bx-hearts'), toastsEl = $('#bx-toasts'), flashEl = $('#bx-flash'), fadeEl = $('#bx-fade');
 
   const chip = () => {
     chipEl.innerHTML = armed
@@ -191,6 +194,7 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
   poolMesh.visible = false;
   for (let k = 0; k < POOL; k++) poolMesh.setColorAt(k, WHITE);
   stage.scene.add(poolMesh);
+  const debug = { spawns: 0, explodes: 0, lastBlast: null, lastSpawn: null };   // ?debug 排查用
   const items = Array.from({ length: POOL }, () => ({
     kind: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0,
     size: .1, dmg: 0, aoe: 0, homing: 0, slow: 0, chain: 0, grav: 0, color: new THREE.Color(),
@@ -199,6 +203,7 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
 
   function spawn(kind, x, y, z, vx, vy, vz, o) {
     if (n >= POOL) return;
+    debug.spawns++;
     const it = items[n++];
     it.kind = kind;
     it.pos.set(x, y, z);
@@ -211,6 +216,7 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
     it.slow = o.slow ?? 0;
     it.chain = o.chain ?? 0;
     it.grav = kind === 0 ? 14 : (o.grav ?? 0);
+    it.hostile = !!o.hostile;                              // 敌方弹：会打到玩家
     it.color.copy(o.color ?? WHITE);
   }
   const burst = (x, y, z, hex, count = 8, power = 7) => {
@@ -220,17 +226,22 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
       spawn(0, x, y, z, Math.cos(a) * r, (Math.random() - .2) * power, Math.sin(a) * r, { color, size: .09 + Math.random() * .1 });
     }
   };
-  function explode(x, y, z, r, dmg, hex) {
+  // 爆炸。hostile 时打到的是玩家（直击要求玩家贴地：跳起或飞行都躲得开）。
+  function explode(x, y, z, r, dmg, hex, hostile = false) {
+    debug.explodes++;
+    debug.lastBlast = [Math.round(x), Math.round(y), Math.round(z), r, hostile];
     burst(x, y, z, hex, 14, 10);
     sound.play('thunder', .5);
-    for (const t of damageables) {
-      if (!(t.alive?.() ?? true)) continue;
-      const dx = t.x - x, dy = t.y - y, dz = t.z - z;
-      if (dx * dx + dy * dy + dz * dz <= r * r) t.hurt(dmg, 'aoe');
+    if (!hostile) {
+      for (const t of damageables) {
+        if (!(t.alive?.() ?? true)) continue;
+        const dx = t.x - x, dy = t.y - y, dz = t.z - z;
+        if (dx * dx + dy * dy + dz * dz <= r * r) t.hurt(dmg, 'aoe');
+      }
+      return;
     }
-    // 玩家在爆炸范围内也会被波及（坦克炮、火箭）
-    const dx = player.pos.x - x, dy = player.pos.y + 1 - y, dz = player.pos.z - z;
-    if (dx * dx + dy * dy + dz * dz <= r * r) hurtPlayer(1, x, z);
+    const dx = player.pos.x - x, dz = player.pos.z - z;
+    if (dx * dx + dz * dz <= r * r && Math.abs(player.y + 1 - y) <= r) hurtPlayer(dmg || 1, x, z);
   }
 
   function damageHit(t, it) {
@@ -275,7 +286,7 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
       for (let s = 0; s < steps && !dead; s++) {
         it.pos.x += sx; it.pos.y += sy; it.pos.z += sz;
       for (const t of damageables) {
-        if (it.kind !== 1 || !(t.alive?.() ?? true)) continue;
+        if (it.kind !== 1 || it.hostile || !(t.alive?.() ?? true)) continue;   // 敌方弹不参与命中体判定
         const dx = t.x - it.pos.x, dy = t.y - it.pos.y, dz = t.z - it.pos.z;
         const rr = t.r + it.size;
         if (dx * dx + dy * dy + dz * dz <= rr * rr) {
@@ -285,13 +296,24 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
         }
       }
         if (!dead && it.kind === 1) {
-          const ground = heightAt(it.pos.x, it.pos.z);
-          if ((ground > -Infinity && it.pos.y <= ground + .15) ||
-            world.grid.type(Math.floor(it.pos.x), Math.floor(it.pos.y), Math.floor(it.pos.z)) ||
-            hitSolid(it.pos.x, it.pos.y, it.pos.z)) {
-            if (it.aoe > 0) explode(it.pos.x, it.pos.y, it.pos.z, it.aoe, Math.round(it.dmg * .6), 0xff8a5a);
-            else burst(it.pos.x, it.pos.y, it.pos.z, 0xe0cfa2, 6, 5);
-            dead = true;
+          // 敌方弹打到玩家的身体（脚 y 到头顶 1.8 m 的胶囊）
+          if (it.hostile) {
+            const dx = it.pos.x - player.pos.x, dz = it.pos.z - player.pos.z, dy = it.pos.y - (player.y + .9);
+            if (dx * dx + dz * dz < 1.44 && Math.abs(dy) < 1.9) {
+              burst(it.pos.x, it.pos.y, it.pos.z, it.color, 8, 6);
+              hurtPlayer(it.dmg || 1, it.pos.x, it.pos.z);
+              dead = true;
+            }
+          }
+          if (!dead) {
+            const ground = heightAt(it.pos.x, it.pos.z);
+            if ((ground > -Infinity && it.pos.y <= ground + .15) ||
+              world.grid.type(Math.floor(it.pos.x), Math.floor(it.pos.y), Math.floor(it.pos.z)) ||
+              hitSolid(it.pos.x, it.pos.y, it.pos.z)) {
+              if (it.aoe > 0) explode(it.pos.x, it.pos.y, it.pos.z, it.aoe, Math.round(it.dmg * .6), 0xff8a5a, it.hostile);
+              else burst(it.pos.x, it.pos.y, it.pos.z, 0xe0cfa2, 6, 5);
+              dead = true;
+            }
           }
         }
       }
@@ -344,9 +366,13 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
   }
 
   function fireSpec(spec, origin, dir) {
-    // 专用暂存向量（V4/V5），不与调用方的 V/V2 冲突
+    // spec.absolute：dir 已是完整速度向量（Boss 的弹道解算弹），不再归一化乘 speed
     const pellets = spec.pellets ?? 1;
     for (let k = 0; k < pellets; k++) {
+      if (spec.absolute) {
+        spawn(1, origin.x, origin.y, origin.z, dir.x * spec.speed, dir.y * spec.speed, dir.z * spec.speed, spec);
+        continue;
+      }
       const spread = (spec.spread ?? 0) * (pellets > 1 ? Math.random() : .4 * Math.random());
       const a = Math.random() * Math.PI * 2;
       V4.copy(dir).addScaledVector(V5.set(-dir.z, 0, dir.x).normalize(), Math.cos(a) * spread)
@@ -365,9 +391,9 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
     fireSpec(armed, V, V2);
   }
 
-  // ---------- 玩家受击 / 复活 ----------
+  // ---------- 玩家受击 / 倒地 ----------
   function hurtPlayer(dmg, fromX, fromZ) {
-    if (invuln > 0 || hp <= 0) return;
+    if (invuln > 0 || hp <= 0 || deadT > 0) return;
     hp = Math.max(0, hp - dmg);
     invuln = 1;
     hearts();
@@ -382,11 +408,14 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
       player.pos.z += dz / d * 2.4;
     }
     if (hp <= 0) {
-      hp = PLAYER_HP;
+      // 倒地：黑屏 1 秒后原地满血复活，Boss 收手回巢重置
+      hp = 0;
       hearts();
-      toast(zh() ? '你在军火库苏醒，装备仍在' : 'You wake up at the arsenal, gear intact');
-      player.flyTo(10, -70);
-      for (const fn of world.bossland.onPlayerDown ?? []) fn();
+      deadT = 1;
+      fadeEl.style.transition = 'opacity .15s';
+      fadeEl.style.opacity = 1;
+      toast(zh() ? '眼前一黑……' : 'Everything goes dark…');
+      for (const fn of combat.onPlayerDown) fn();
     }
   }
   hearts();
@@ -462,6 +491,17 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
     cdT -= dt;
     invuln -= dt;
     rescueT -= dt;
+    // 倒地黑屏结束后原地满血复活（不挪位置，Boss 自己收手回巢）
+    if (deadT > 0) {
+      deadT -= dt;
+      if (deadT <= 0) {
+        hp = PLAYER_HP;
+        hearts();
+        fadeEl.style.transition = 'opacity .6s';
+        fadeEl.style.opacity = 0;
+        toast(zh() ? '你缓过神来，装备仍在' : 'You come to, gear intact');
+      }
+    }
     if (holdFire) fire();
     tryPickups();
     // 拾取光珠浮动（只在有人附近时更新，省帧）
@@ -495,6 +535,15 @@ export function createGear({ stage, world, player, avatar, sound, pickups, targe
     if (rescueT <= 0 && !player.flying && player.mode === 'air' && player.pos.y < RESCUE_Y) rescue();
   }
 
-  world.bossland = { damageables, hurtPlayer, toast, fireSpec, cycle, aimAt, onPlayerDown: [] };
-  return { update, armed: () => armed, fireSpec, hurtPlayer, toast, aimAt };
+  // Boss 用的战斗接口：显式传参，不再依赖挂包或 absolute 标志。
+  //   shoot(origin, velocity, spec)  敌方弹（spec.hostile = true 时能打到玩家）
+  //   blast(x, y, z, radius, source) 纯表现爆炸：尘土 + 音效，不参与判定
+  const blast = (x, y, z, radius) => {
+    burst(x, y, z, 0xb08a5a, 18, Math.max(8, radius * .8));
+    sound.play('thunder', .7);
+  };
+  const shoot = (origin, velocity, spec) => fireSpec({ ...spec, hostile: true, absolute: true }, origin, velocity);
+  const combat = { damageables, shoot, blast, hurtPlayer, toast, onPlayerDown: [] };
+  world.bossland = { ...combat, fireSpec, cycle, aimAt, debug };
+  return { update, armed: () => armed, fireSpec, hurtPlayer, toast, aimAt, combat };
 }

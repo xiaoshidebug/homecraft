@@ -10,6 +10,7 @@ import { buildBossland } from './bossland-terrain.js';
 import { buildArsenal } from './bossland-arsenal.js';
 import { createGear } from './bossland-gear.js';
 import { createTank, createTankMesh } from './bossland-tank.js';
+import { createCactus } from './bossland-cactus.js';
 
 let updateKoi = null;
 // build 与 setup 之间的桥（引擎约定：setup 里才能拿到 player/avatar/sound）
@@ -58,11 +59,16 @@ export function setup({ stage, world, player, avatar, sound }) {
   const tank = createTank({
     stage, player, avatar, gear, group: bossHandles.tankGroup, heightAt: bossHandles.heightAt,
   });
+  // 仙人掌先生 Boss：命中体注册进战斗接口；玩家倒下时它收手回巢
+  const cactus = createCactus({ stage, world, player, combat: gear.combat, sound });
+  for (const h of cactus.hitSpheres) gear.combat.damageables.push(h);
+  gear.combat.onPlayerDown.push(() => cactus.resetToPerch());
   return {
     update(dt, elapsed) {
       updateKoi?.(dt, elapsed);
       gear.update(dt, elapsed);
       tank.update(dt);
+      cactus.update(dt, elapsed);
     },
   };
 }

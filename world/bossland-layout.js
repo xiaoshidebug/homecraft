@@ -1,5 +1,5 @@
-// 军火库与巨龙 Boss 新大陆的全部常量。
-// 地理在主岛以北：栈桥 → 军火库岛 → 坦克桥 → 沙漠岛（中央龙巢）。
+// 军火库与 Boss 新大陆的全部常量。
+// 地理在主岛以北：栈桥 → 军火库岛 → 坦克桥 → 沙漠岛（中央是 Boss 的巢穴）。
 // 1 block = 1 m，坐标为世界绝对坐标（x 东，z 南，y 上）。
 // 引擎方块格 y 上限 +13、寻路网格只覆盖主岛，因此新大陆整体走 site 模式
 // （见 bossland-terrain.js），不占用 ISLAND，也不改引擎。
@@ -74,11 +74,35 @@ export const TARGETS = {
 // 存档 key（拥有过的装备与拾取进度；URL 带 ?reset 可清空重来）
 export const STORAGE_KEY = 'xiaoshi-bossland-v1';
 
-// 巨龙 Boss（bossland-dragon.js，PR2 读取）
+// 仙人掌先生 Boss。bossland-boss-ai.js 负责决策，bossland-cactus.js 负责模型和表现。
+// 距离一律为米。height 是帽顶离地高度，模型的各部分尺寸都由它按比例推出。
 export const BOSS = {
-  scale: 100,            // 人物身高（1.8 m）的倍数，100 ≈ 180 m 高
+  scale: 50,             // 模型按 90 m 基准搭建；scale/50 为整体缩放倍率（50 = 90 m）
+  height: 90,
   hp: 1200,
-  aggroRange: 120,       // 玩家进入巢穴多大范围被激怒
-  fireball: { dmg: 1, cd: 4, speed: 26, count: 3, aoe: 5 },
-  respawn: 300,          // 击败后多久复活（秒）
+  wakeTime: 1.2,          // 被叫醒后多久开始追
+  enrageTime: 1.4,        // 狂暴演出时长
+  regrowTime: 2,          // 枯萎后重新站起所需时间
+  enrageAt: 0.6,          // 血量降到这个比例时狂暴，只发生一次
+  wakeRange: 100,         // 玩家离 Boss 这么近就被叫醒
+  dormant: 8,             // 玩家倒下后这么久内 Boss 不主动醒
+  leash: 130,             // 追击不出巢心这个距离
+  giveUpRange: 160,       // 玩家离巢心超过这个距离……
+  giveUpAfter: 2,         // ……并持续这么久，Boss 就收手回巢
+  standOff: 14,           // 追到离玩家这么近就停步出招
+  turnRate: 5,            // 转向速度：每秒转掉剩余角度的这个比例
+  walkSpeed: 5.2,         // 玩家跑步 6.2 m/s：追得上散步，追不上跑步
+  enragedSpeed: 1.2,      // 狂暴后的移动速度倍率
+  enragedCd: 0.7,         // 狂暴后的冷却倍率
+  slowFactor: 0.62,       // 被冰霜命中后，决策与动作的时间倍率
+  slowTime: 4,
+  jumpClear: 0.7,         // 冲击环扫过时，脚离地超过这个高度就躲得开
+  respawn: 300,           // 枯萎多久后重新长出来
+  needles: { cd: 4, range: 220, charge: 0.6, count: 5, speed: 55, aoe: 1.4 },
+  hop: { cd: 8, min: 20, max: 95, crouch: 0.35, air: 1, recover: 0.9, arc: 18, radius: 20, ringTime: 0.5 },
+  stomp: { cd: 5, range: 30, raise: 0.45, recover: 0.6, radius: 34, ringTime: 1, footRadius: 7 },
+  swat: { cd: 4, range: 40, windup: 0.3, recover: 0.5 },
+  hat: { cd: 10, min: 40, range: 150, speed: 38, returnSpeed: 50, hitRadius: 7 },
+  storm: { cd: 12, range: 170, windup: 0.5, waves: 3, interval: 0.45 },
+  thorns: { cd: 9, min: 25, max: 110, windup: 0.6, recover: 0.4, count: 12, start: 12, spacing: 8, delay: 0.09, life: 0.6, radius: 3.5 },
 };
